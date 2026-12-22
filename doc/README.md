@@ -462,6 +462,8 @@ that's reachable from all machines it should not be a problem.
 
 The configuration parameters available:
 * `signing_key_path`: path to a RSA Private Key file (PKCS#1). MUST be configured.
+* `signing_key_id`: key id (`kid`) of the signing key. If it is not configured and `published_signing_keys` is used, a key id derived from the key's thumbprint is used.
+* `published_signing_keys`: list of keys whose public keys are published in the JWKS document (`jwks_uri`) in addition to the public key of `signing_key_path`. These keys are never used for signing. This allows rotating the signing key without breaking relying parties that cache the JWKS or verify tokens that were issued earlier: first publish the new key, then make it the `signing_key_path` and keep the previous key published until all tokens signed with it have expired. An entry is either the path of a RSA Private Key file (PKCS#1) or an object with `signing_key_path` and an optional `signing_key_id`, the same options as for the signing key. A key keeps its key id in every role: when swapping keys, move the `signing_key_path` and `signing_key_id` of a key together. A key without `signing_key_id` gets a key id derived from its thumbprint, which is the same in every role. All key ids have to be distinct.
 * `db_uri`: connection URI to MongoDB or Redis instance where the data will be persisted, if it's not specified all data will only
    be stored in-memory (not suitable for production use).
 * `client_db_uri`: connection URI to MongoDB or Redis instance where the client data will be persistent, if it's not specified the clients list will be received from the `client_db_path`.

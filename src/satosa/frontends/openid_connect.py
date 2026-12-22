@@ -70,6 +70,9 @@ class OpenIDConnectFrontend(FrontendModule):
             alg="RS256",
             kid=self.config.get("signing_key_id", ""),
         )
+        self.jwks_keys = _load_published_signing_keys(
+            self.config, self.signing_key
+        )
 
         db_uri = self.config.get("db_uri")
         self.stateless = db_uri and StorageBase.type(db_uri) == "stateless"
@@ -348,7 +351,8 @@ class OpenIDConnectFrontend(FrontendModule):
         :param context: the current context
         :return: HTTP response to the client
         """
-        return Response(json.dumps(self.provider.jwks), content="application/json")
+        jwks = {"keys": [key.serialize() for key in self.jwks_keys]}
+        return Response(json.dumps(jwks), content="application/json")
 
     def token_endpoint(self, context):
         """
@@ -411,6 +415,81 @@ def _validate_config(config):
     if "signing_key_id" in config and type(config["signing_key_id"]) is not str:
         raise ValueError(
             "The configuration parameter 'signing_key_id' is not defined as a string for OpenID Connect frontend.")
+
+    if "published_signing_keys" in config:
+        _validate_published_signing_keys(config["published_signing_keys"])
+
+
+def _validate_published_signing_keys(entries):
+    """
+    Validates the entries of `published_signing_keys`. An entry is either the path of a private key or an object
+    with `signing_key_path` and an optional `signing_key_id`.
+    :type entries: list[str | dict[str, str]]
+    """
+    if not isinstance(entries, list):
+        raise ValueError(
+            "The configuration parameter 'published_signing_keys' is not defined as a list "
+            "for OpenID Connect frontend.")
+
+    for entry in entries:
+        if isinstance(entry, str):
+            entry = {"signing_key_path": entry}
+        if not isinstance(entry, dict):
+            raise ValueError(
+                "An entry of 'published_signing_keys' is neither a path nor an object for OpenID Connect frontend.")
+
+        unknown = set(entry) - {"signing_key_path", "signing_key_id"}
+        if unknown:
+            raise ValueError(
+                "Unknown parameters {} in 'published_signing_keys' for OpenID Connect frontend.".format(
+                    sorted(unknown)))
+        path = entry.get("signing_key_path")
+        if not isinstance(path, str) or not path:
+            raise ValueError(
+                "An entry of 'published_signing_keys' has no 'signing_key_path' for OpenID Connect frontend.")
+        key_id = entry.get("signing_key_id")
+        if key_id is not None and (not isinstance(key_id, str) or not key_id):
+            raise ValueError(
+                "The 'signing_key_id' of an entry of 'published_signing_keys' is not a non-empty string "
+                "for OpenID Connect frontend.")
+
+
+def _load_published_signing_keys(config, signing_key):
+    """
+    Load the keys that are published in the JWKS document, the active signing key first.
+
+    Keys from `published_signing_keys` are only published and never used for signing. A key keeps its key id in
+    every role, so a key can be published in advance and later become the signing key, and the previous signing key
+    stays verifiable. Keys without a configured `signing_key_id` get a key id derived from their thumbprint, which
+    is the same in every role. This includes the active signing key if keys are published in addition to it.
+    :type config: dict[str, dict[str, Any] | str]
+    :type signing_key: jwkest.jwk.RSAKey
+    :rtype: list[jwkest.jwk.RSAKey]
+    """
+    published_keys = []
+    for entry in config.get("published_signing_keys") or []:
+        if isinstance(entry, str):
+            entry = {"signing_key_path": entry}
+        key = RSAKey(key=rsa_load(entry["signing_key_path"]), use="sig", alg="RS256")
+        if entry.get("signing_key_id"):
+            key.kid = entry["signing_key_id"]
+        else:
+            key.add_kid()
+        published_keys.append(key)
+
+    if published_keys and not signing_key.kid:
+        signing_key.add_kid()
+
+    keys = [signing_key] + published_keys
+    kids = [key.kid for key in keys]
+    duplicates = sorted({kid for kid in kids if kids.count(kid) > 1})
+    if duplicates:
+        raise ValueError(
+            "The signing keys of the OpenID Connect frontend must have distinct key ids, "
+            "duplicates: {}.".format(duplicates))
+    if len({key.thumbprint("SHA-256") for key in keys}) != len(keys):
+        raise ValueError("The same signing key is configured more than once for the OpenID Connect frontend.")
+    return keys
 
 
 def _create_provider(

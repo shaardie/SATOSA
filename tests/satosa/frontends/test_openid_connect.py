@@ -22,6 +22,7 @@ from satosa.frontends.openid_connect import OpenIDConnectFrontend
 from satosa.internal import AuthenticationInformation
 from satosa.internal import InternalData
 from tests.users import USERS
+from tests.util import generate_cert
 from tests.users import OIDC_USERS
 
 
@@ -368,6 +369,116 @@ class TestOpenIDConnectFrontend(object):
         http_response = frontend.jwks(context)
         jwks = json.loads(http_response.message)
         assert jwks == {"keys": [frontend.signing_key.serialize()]}
+
+    @pytest.fixture
+    def published_key_paths(self, tmp_path):
+        paths = []
+        for name in ["published_key_1.pem", "published_key_2.pem"]:
+            _, private_key = generate_cert()
+            path = tmp_path / name
+            path.write_bytes(private_key)
+            paths.append(str(path))
+        return paths
+
+    def jwks_kids(self, context, frontend):
+        """Map the key id of every published key to the modulus of the key."""
+        keys = json.loads(frontend.jwks(context).message)["keys"]
+        return {key["kid"]: key["n"] for key in keys}
+
+    def test_jwks_with_published_signing_keys(self, context, frontend_config, published_key_paths):
+        frontend_config["signing_key_id"] = "active_key"
+        frontend_config["published_signing_keys"] = [published_key_paths[0]]
+        frontend = self.create_frontend(frontend_config)
+
+        jwks = json.loads(frontend.jwks(context).message)
+
+        assert len(jwks["keys"]) == 2
+        # the active signing key comes first and keeps its configured key id
+        assert jwks["keys"][0] == frontend.signing_key.serialize()
+        assert jwks["keys"][0]["kid"] == "active_key"
+        assert jwks["keys"][1]["kid"]
+        assert jwks["keys"][1]["kid"] != "active_key"
+        assert jwks["keys"][1]["use"] == "sig"
+        assert "d" not in jwks["keys"][1]  # no private key material
+
+    def test_published_signing_keys_give_the_active_key_a_key_id(self, context, frontend_config, published_key_paths):
+        frontend_config["published_signing_keys"] = [published_key_paths[0]]
+        frontend = self.create_frontend(frontend_config)
+
+        jwks = json.loads(frontend.jwks(context).message)
+
+        assert frontend.signing_key.kid
+        assert jwks["keys"][0]["kid"] == frontend.signing_key.kid
+        assert jwks["keys"][0]["kid"] != jwks["keys"][1]["kid"]
+
+    def test_published_signing_key_with_configured_key_id(self, context, frontend_config, published_key_paths):
+        frontend_config["signing_key_id"] = "key-1"
+        frontend_config["published_signing_keys"] = [
+            {"signing_key_path": published_key_paths[0], "signing_key_id": "key-2"},
+            {"signing_key_path": published_key_paths[1]},
+        ]
+        frontend = self.create_frontend(frontend_config)
+
+        kids = self.jwks_kids(context, frontend)
+
+        assert list(kids)[:2] == ["key-1", "key-2"]
+        assert len(kids) == 3
+
+    def test_signing_key_keeps_its_key_id_when_swapping_keys(
+        self, context, frontend_config, signing_key_path, published_key_paths
+    ):
+        new_key = published_key_paths[0]
+        before = copy.deepcopy(frontend_config)
+        before["signing_key_id"] = "key-1"
+        before["published_signing_keys"] = [{"signing_key_path": new_key, "signing_key_id": "key-2"}]
+        after = copy.deepcopy(frontend_config)
+        after["signing_key_path"] = new_key
+        after["signing_key_id"] = "key-2"
+        after["published_signing_keys"] = [{"signing_key_path": signing_key_path, "signing_key_id": "key-1"}]
+
+        frontend_before = self.create_frontend(before)
+        frontend_after = self.create_frontend(after)
+
+        assert self.jwks_kids(context, frontend_before) == self.jwks_kids(context, frontend_after)
+        assert frontend_before.signing_key.kid == "key-1"
+        assert frontend_after.signing_key.kid == "key-2"
+
+    def test_published_signing_keys_must_have_distinct_key_ids(
+        self, frontend_config, signing_key_path, published_key_paths
+    ):
+        frontend_config["signing_key_id"] = "key-1"
+        frontend_config["published_signing_keys"] = [
+            {"signing_key_path": published_key_paths[0], "signing_key_id": "key-1"}
+        ]
+        with pytest.raises(ValueError, match="key-1"):
+            self.create_frontend(frontend_config)
+
+    def test_the_same_key_is_not_published_twice(self, frontend_config, signing_key_path):
+        frontend_config["signing_key_id"] = "key-1"
+        frontend_config["published_signing_keys"] = [
+            {"signing_key_path": signing_key_path, "signing_key_id": "key-2"}
+        ]
+        with pytest.raises(ValueError, match="more than once"):
+            self.create_frontend(frontend_config)
+
+    @pytest.mark.parametrize(
+        "entries",
+        [
+            "key.pem",
+            {"signing_key_path": "key.pem"},
+            [1],
+            [{}],
+            [{"signing_key_path": ""}],
+            [{"signing_key_id": "key-2"}],
+            [{"signing_key_path": "key.pem", "signing_key_id": ""}],
+            [{"signing_key_path": "key.pem", "signing_key_id": 1}],
+            [{"signing_key_path": "key.pem", "other": 1}],
+        ],
+    )
+    def test_published_signing_keys_are_validated(self, frontend_config, entries):
+        frontend_config["published_signing_keys"] = entries
+        with pytest.raises(ValueError):
+            self.create_frontend(frontend_config)
 
     def test_register_endpoints_token_and_userinfo_endpoint_is_published_if_necessary(self, frontend):
         urls = frontend.register_endpoints(["test"])

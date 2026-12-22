@@ -4,6 +4,15 @@ config:
   signing_key_path: frontend.key
   signing_key_id: frontend.key1
 
+  # Optional. Public keys of these private keys are published in the JWKS in
+  # addition to the signing key, e.g. the next key or the previous key while
+  # rotating keys. They are never used for signing. A key keeps its key id when
+  # it changes its role, so move `signing_key_path` and `signing_key_id`
+  # together. Without `signing_key_id` the key id is derived from the key.
+  #published_signing_keys:
+  #  - signing_key_path: frontend_next.key
+  #    signing_key_id: frontend.key2
+
   # Defines the database connection URI for the databases:
   # - authz_code_db
   # - access_token_db

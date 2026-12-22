@@ -1,0 +1,15 @@
+# Request an AuthnContextClassRef from the authenticating provider, depending
+# on the requester. Requesters without `accr` do not request one.
+module: satosa.micro_services.authn_context_class_ref.RequestAuthnContextClassRef
+name: RequestAuthnContextClassRef
+config:
+  requester1:
+    accr: https://refeds.org/profile/mfa
+  default: {}
+
+# Deny the authentication if the provider did not use the requested
+# AuthnContextClassRef. This is a separate response microservice with its own
+# entry in the list of microservices, it has no configuration:
+#
+# module: satosa.micro_services.authn_context_class_ref.ResponseAuthnContextClassRef
+# name: ResponseAuthnContextClassRef

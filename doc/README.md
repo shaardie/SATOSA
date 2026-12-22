@@ -730,6 +730,18 @@ persistent NameID may also be obtained from attributes returned from the LDAP di
 LDAP microservice install the extra necessary dependencies with `pip install satosa[ldap]` and then see the
 [example config](../example/plugins/microservices/ldap_attribute_store.yaml.example).
 
+### Requesting and enforcing an `AuthnContextClassRef` per requester
+
+The `RequestAuthnContextClassRef` micro service requests an *Authentication Context Class Reference* (ACR)
+from the authenticating provider, depending on the requester, for example to require multi-factor
+authentication for some services. Backends use the requested ACR to construct the authentication request,
+the SAML2 backend uses it as the requested authentication context.
+
+Providers may ignore the request. The `ResponseAuthnContextClassRef` micro service denies the authentication
+if the ACR of the response differs from the requested one.
+
+See the [example configuration](../example/plugins/microservices/authn_context_class_ref.yaml.example).
+
 ### Support for IdP Hinting
 
 It's possible to hint an IdP to SaToSa using the `IdpHinting` micro-service.

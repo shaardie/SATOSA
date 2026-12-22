@@ -730,6 +730,14 @@ persistent NameID may also be obtained from attributes returned from the LDAP di
 LDAP microservice install the extra necessary dependencies with `pip install satosa[ldap]` and then see the
 [example config](../example/plugins/microservices/ldap_attribute_store.yaml.example).
 
+### Attribute release decided by Open Policy Agent
+
+The `OPA` micro service asks an [Open Policy Agent](https://www.openpolicyagent.org/) server which
+attributes are released to the requester. It sends the requester, the subject id and the attributes to
+the configured data API endpoint and replaces the attributes with the `result` of the response. The
+configuration is specialized per requester. See the
+[example configuration](../example/plugins/microservices/opa.yaml.example).
+
 ### Support for IdP Hinting
 
 It's possible to hint an IdP to SaToSa using the `IdpHinting` micro-service.

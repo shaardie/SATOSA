@@ -1,0 +1,13 @@
+module: satosa.micro_services.opa.OPA
+name: OPA
+config:
+  # The configuration is specialized per requester. "" and "default" are
+  # synonymous and used for requesters without their own entry.
+  requester1:
+    url: https://opa.example.com/v1/data/satosa/attributes
+    # Optional. Sent as bearer token.
+    auth_token: secret-token
+    # Optional. Timeout of the request in seconds.
+    timeout: 2
+  default:
+    url: https://opa.example.com/v1/data/satosa/default_attributes
